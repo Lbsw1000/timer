@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>学习时长管理器</title>
+    <style>
+        /* 撒花效果样式 */
+        .celebration-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.8);
+            z-index: 1000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+
+        .celebration-content {
+            text-align: center;
+            color: white;
+            z-index: 1001;
+        }
+
+        .celebration-title {
+            font-size: 3rem;
+            font-weight: bold;
+            margin-bottom: 1rem;
+            animation: bounce 1s ease-in-out infinite alternate;
+        }
+
+        .celebration-message {
+            font-size: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .confetti {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #f39c12;
+            animation: confetti-fall 3s linear infinite;
+        }
+
+        .confetti:nth-child(odd) {
+            background: #e74c3c;
+            animation-delay: 0.5s;
+        }
+
+        .confetti:nth-child(even) {
+            background: #3498db;
+            animation-delay: 1s;
+        }
+
+        .confetti:nth-child(3n) {
+            background: #2ecc71;
+            animation-delay: 1.5s;
+        }
+
+        .confetti:nth-child(4n) {
+            background: #9b59b6;
+            animation-delay: 2s;
+        }
+
+        @keyframes confetti-fall {
+            0% {
+                transform: translateY(-100vh) rotate(0deg);
+                opacity: 1;
+            }
+            100% {
+                transform: translateY(100vh) rotate(720deg);
+                opacity: 0;
+            }
+        }
+
+        @keyframes bounce {
+            0% {
+                transform: translateY(0);
+            }
+            100% {
+                transform: translateY(-20px);
+            }
+        }
+
+        .close-celebration {
+            background: #3498db;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            font-size: 1.1rem;
+            cursor: pointer;
+            transition: background 0.3s;
+        }
+
+        .close-celebration:hover {
+            background: #2980b9;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 40px;
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.1);
+            text-align: center;
+            max-width: 500px;
+            width: 100%;
+            transition: transform 0.3s ease;
+        }
+
+        .container:hover {
+            transform: translateY(-5px);
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            font-size: 2.5rem;
+            font-weight: 300;
+            letter-spacing: 2px;
+        }
+
+        .time-display {
+            font-size: 4rem;
+            font-weight: bold;
+            color: #667eea;
+            margin: 30px 0;
+            font-family: 'Courier New', monospace;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .input-group {
+            margin: 25px 0;
+        }
+
+        label {
+            display: block;
+            margin-bottom: 10px;
+            color: #555;
+            font-weight: 500;
+            font-size: 1.1rem;
+        }
+
+        input[type="number"] {
+            width: 80px;
+            padding: 12px;
+            border: 2px solid #ddd;
+            border-radius: 10px;
+            font-size: 1.2rem;
+            text-align: center;
+            margin: 0 5px;
+            transition: border-color 0.3s ease;
+        }
+
+        input[type="number"]:focus {
+            outline: none;
+            border-color: #667eea;
+            box-shadow: 0 0 10px rgba(102, 126, 234, 0.3);
+        }
+
+        .time-inputs {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+
+        .time-unit {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .unit-label {
+            font-size: 0.9rem;
+            color: #777;
+            margin-top: 5px;
+        }
+
+        .button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 50px;
+            font-size: 1.1rem;
+            font-weight: 600;
+            cursor: pointer;
+            margin: 10px;
+            transition: all 0.3s ease;
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 25px rgba(102, 126, 234, 0.4);
+        }
+
+        .button:active {
+            transform: translateY(0);
+        }
+
+        .button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none;
+            box-shadow: none;
+        }
+
+        .stop-button {
+            background: linear-gradient(135deg, #ff6b6b 0%, #ee5a24 100%);
+            box-shadow: 0 5px 15px rgba(255, 107, 107, 0.3);
+        }
+
+        .stop-button:hover {
+            box-shadow: 0 8px 25px rgba(255, 107, 107, 0.4);
+        }
+
+        .status {
+            margin: 20px 0;
+            font-size: 1.2rem;
+            font-weight: 500;
+        }
+
+        .status.studying {
+            color: #27ae60;
+        }
+
+        .status.completed {
+            color: #e74c3c;
+            animation: pulse 1s infinite;
+        }
+
+        .status.stopped {
+            color: #f39c12;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 1; }
+            50% { opacity: 0.7; }
+            100% { opacity: 1; }
+        }
+
+        .progress-bar {
+            width: 100%;
+            height: 8px;
+            background: #e0e0e0;
+            border-radius: 4px;
+            margin: 20px 0;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea 0%, #764ba2 100%);
+            border-radius: 4px;
+            transition: width 0.3s ease;
+            width: 0%;
+        }
+
+        @media (max-width: 600px) {
+            .container {
+                padding: 30px 20px;
+                margin: 10px;
+            }
+
+            h1 {
+                font-size: 2rem;
+            }
+
+            .time-display {
+                font-size: 3rem;
+            }
+
+            .time-inputs {
+                flex-direction: column;
+                gap: 15px;
+            }
+
+            .button {
+                width: 100%;
+                margin: 5px 0;
+            }
+        }
+
+        @media (max-width: 400px) {
+            .time-display {
+                font-size: 2.5rem;
+            }
+
+            h1 {
+                font-size: 1.8rem;
+            }
+        }
+    </style>
+</head>
+<body>
+    <!-- 音频元素 -->
+    <audio id="celebrationSound" preload="auto" controls style="display: none;">
+        <!-- 使用Web Audio API生成的音效 -->
+    </audio>
+    
+    <!-- 庆祝效果覆盖层 -->
+    <div class="celebration-overlay" id="celebrationOverlay">
+        <div class="celebration-content">
+            <div class="celebration-title">🎉 恭喜完成学习！🎉</div>
+            <div class="celebration-message" id="celebrationMessage"></div>
+            <button class="close-celebration" onclick="closeCelebration()">继续学习</button>
+        </div>
+    </div>
+
+    <div class="container">
+        <h1>学习时长管理器</h1>
+        
+        <div class="time-display" id="timeDisplay">00:00:00</div>
+        
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressFill"></div>
+        </div>
+        
+        <div class="input-group">
+            <label>设置学习时长</label>
+            <div class="time-inputs">
+                <div class="time-unit">
+                    <input type="number" id="hours" min="0" max="23" value="0">
+                    <span class="unit-label">小时</span>
+                </div>
+                <div class="time-unit">
+                    <input type="number" id="minutes" min="0" max="59" value="25">
+                    <span class="unit-label">分钟</span>
+                </div>
+            </div>
+        </div>
+        
+        <div class="status" id="status">准备开始学习</div>
+        
+        <button class="button" id="startButton" onclick="startStudy()">开始学习</button>
+        <button class="button stop-button" id="stopButton" onclick="stopStudy()" disabled>结束学习</button>
+    </div>
+
+    <script>
+        let timer = null;
+        let totalSeconds = 0;
+        let elapsedSeconds = 0;
+        let isStudying = false;
+
+        function updateDisplay() {
+            const hours = Math.floor(elapsedSeconds / 3600);
+            const minutes = Math.floor((elapsedSeconds % 3600) / 60);
+            const seconds = elapsedSeconds % 60;
+            
+            document.getElementById('timeDisplay').textContent = 
+                `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+            
+            // 更新进度条（无限模式下不显示进度）
+            if (totalSeconds === Infinity) {
+                document.getElementById('progressFill').style.width = '0%';
+            } else {
+                const progress = totalSeconds > 0 ? (elapsedSeconds / totalSeconds) * 100 : 0;
+                document.getElementById('progressFill').style.width = `${Math.min(progress, 100)}%`;
+            }
+        }
+
+        function startStudy() {
+            const hours = parseInt(document.getElementById('hours').value) || 0;
+            const minutes = parseInt(document.getElementById('minutes').value) || 0;
+            
+            // 如果没有设置时长，默认为无限时长模式
+            let isInfiniteMode = (hours === 0 && minutes === 0);
+            
+            if (isInfiniteMode) {
+                totalSeconds = Infinity; // 无限时长
+            } else {
+                totalSeconds = hours * 3600 + minutes * 60;
+            }
+            
+            elapsedSeconds = 0;
+            isStudying = true;
+            
+            document.getElementById('startButton').disabled = true;
+            document.getElementById('stopButton').disabled = false;
+            if (isInfiniteMode) {
+                document.getElementById('status').textContent = '自由学习中...';
+            } else {
+                document.getElementById('status').textContent = '正在学习中...';
+            }
+            document.getElementById('status').className = 'status studying';
+            
+            // 禁用输入框
+            document.getElementById('hours').disabled = true;
+            document.getElementById('minutes').disabled = true;
+            
+            timer = setInterval(() => {
+                elapsedSeconds++;
+                updateDisplay();
+                
+                // 只有在非无限模式下才检查是否完成
+                if (!isInfiniteMode && elapsedSeconds >= totalSeconds) {
+                    completeStudy();
+                }
+            }, 1000);
+            
+            updateDisplay();
+        }
+
+        function stopStudy() {
+            if (timer) {
+                clearInterval(timer);
+                timer = null;
+            }
+            
+            isStudying = false;
+            
+            // 计算学习时长并格式化为人性化显示
+            function formatStudyTime(totalSeconds) {
+                const hours = Math.floor(totalSeconds / 3600);
+                const minutes = Math.floor((totalSeconds % 3600) / 60);
+                const seconds = totalSeconds % 60;
+                
+                if (hours > 0) {
+                    if (minutes > 0) {
+                        return `${hours}小时${minutes}分钟`;
+                    } else {
+                        return `${hours}小时`;
+                    }
+                } else if (minutes > 0) {
+                    if (seconds > 0) {
+                        return `${minutes}分钟${seconds}秒钟`;
+                    } else {
+                        return `${minutes}分钟`;
+                    }
+                } else {
+                    return `${seconds}秒钟`;
+                }
+            }
+            const studyTimeText = formatStudyTime(elapsedSeconds);
+            
+            document.getElementById('startButton').disabled = false;
+            document.getElementById('stopButton').disabled = true;
+            document.getElementById('status').textContent = `学习已结束，共学习了 ${studyTimeText}`;
+            document.getElementById('status').className = 'status stopped';
+            
+            // 启用输入框
+            document.getElementById('hours').disabled = false;
+            document.getElementById('minutes').disabled = false;
+            
+            // 重置显示
+            elapsedSeconds = 0;
+            updateDisplay();
+        }
+
+        function completeStudy() {
+            if (timer) {
+                clearInterval(timer);
+                timer = null;
+            }
+            
+            isStudying = false;
+            
+            // 计算学习时长并格式化为人性化显示
+            function formatStudyTime(totalSeconds) {
+                const hours = Math.floor(totalSeconds / 3600);
+                const minutes = Math.floor((totalSeconds % 3600) / 60);
+                const seconds = totalSeconds % 60;
+                
+                if (hours > 0) {
+                    if (minutes > 0) {
+                        return `${hours}小时${minutes}分钟`;
+                    } else {
+                        return `${hours}小时`;
+                    }
+                } else if (minutes > 0) {
+                    if (seconds > 0) {
+                        return `${minutes}分钟${seconds}秒钟`;
+                    } else {
+                        return `${minutes}分钟`;
+                    }
+                } else {
+                    return `${seconds}秒钟`;
+                }
+            }
+            const studyTimeText = formatStudyTime(elapsedSeconds);
+            
+            document.getElementById('startButton').disabled = false;
+            document.getElementById('stopButton').disabled = true;
+            document.getElementById('status').textContent = `🎉 完成学习！共学习了 ${studyTimeText}，恭喜你！`;
+            document.getElementById('status').className = 'status completed';
+            
+            // 启用输入框
+            document.getElementById('hours').disabled = false;
+            document.getElementById('minutes').disabled = false;
+            
+            // 显示庆祝效果（只有在设置了时长的情况下）
+            if (totalSeconds !== Infinity) {
+                showCelebration(studyTimeText);
+            }
+            
+            // 播放完成提示音（如果浏览器支持）
+            try {
+                const audio = new Audio('data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT');
+                audio.play().catch(() => {});
+            } catch (e) {}
+            
+            // 重置显示
+            elapsedSeconds = 0;
+            updateDisplay();
+        }
+
+        // 输入验证函数
+        function validateInput(inputElement, max) {
+            inputElement.addEventListener('input', function() {
+                let value = parseInt(this.value);
+                if (isNaN(value) || value < 0 || value > max) {
+                    this.value = 0;
+                }
+            });
+        }
+
+        // 初始化显示
+        updateDisplay();
+
+        // 为输入框添加验证
+        validateInput(document.getElementById('hours'), 23);
+        validateInput(document.getElementById('minutes'), 59);
+        
+        // 添加用户交互监听，为音频播放做准备
+        document.addEventListener('click', function initAudio() {
+            try {
+                // 创建音频上下文以准备后续音效播放
+                if (!window.audioContextInitialized) {
+                    const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                    if (audioContext.state === 'suspended') {
+                        audioContext.resume();
+                    }
+                    window.audioContextInitialized = true;
+                }
+            } catch (e) {
+                console.log('音频上下文初始化失败:', e);
+            }
+            // 只需要初始化一次
+            document.removeEventListener('click', initAudio);
+        }, { once: true });
+
+        // 创建庆祝音效
+        function createCelebrationSound() {
+            try {
+                // 使用Web Audio API创建音效
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                
+                // 创建一个简单的庆祝音效序列
+                const frequencies = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                
+                frequencies.forEach((freq, index) => {
+                    setTimeout(() => {
+                        const oscillator = audioContext.createOscillator();
+                        const gainNode = audioContext.createGain();
+                        
+                        oscillator.connect(gainNode);
+                        gainNode.connect(audioContext.destination);
+                        
+                        oscillator.frequency.setValueAtTime(freq, audioContext.currentTime);
+                        oscillator.type = 'sine';
+                        
+                        gainNode.gain.setValueAtTime(0.3, audioContext.currentTime);
+                        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+                        
+                        oscillator.start(audioContext.currentTime);
+                        oscillator.stop(audioContext.currentTime + 0.3);
+                    }, index * 150);
+                });
+            } catch (e) {
+                console.log('音频创建失败:', e);
+                // 备用方案：使用系统提示音
+                try {
+                    // 创建一个短暂的音频上下文来触发用户交互
+                    const audio = new Audio();
+                    audio.src = 'data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT';
+                    audio.volume = 0.5;
+                    audio.play().catch(() => {
+                        // 如果还是失败，使用视觉提示代替
+                        console.log('使用视觉提示代替音效');
+                    });
+                } catch (e2) {
+                    console.log('备用音效也失败:', e2);
+                }
+            }
+        }
+        
+        // 显示庆祝效果
+        function showCelebration(studyTime) {
+            const overlay = document.getElementById('celebrationOverlay');
+            const message = document.getElementById('celebrationMessage');
+            
+            message.textContent = `太棒了！你坚持学习了${studyTime}！`;
+            overlay.style.display = 'flex';
+            
+            // 播放音效
+            createCelebrationSound();
+            
+            // 创建撒花效果
+            createConfetti();
+        }
+        
+        // 创建撒花效果
+        function createConfetti() {
+            const overlay = document.getElementById('celebrationOverlay');
+            
+            for (let i = 0; i < 50; i++) {
+                setTimeout(() => {
+                    const confetti = document.createElement('div');
+                    confetti.className = 'confetti';
+                    confetti.style.left = Math.random() * 100 + '%';
+                    confetti.style.animationDelay = Math.random() * 3 + 's';
+                    confetti.style.animationDuration = (Math.random() * 2 + 2) + 's';
+                    overlay.appendChild(confetti);
+                    
+                    // 3秒后移除
+                    setTimeout(() => {
+                        if (confetti.parentNode) {
+                            confetti.parentNode.removeChild(confetti);
+                        }
+                    }, 5000);
+                }, i * 100);
+            }
+        }
+        
+        // 关闭庆祝效果
+        function closeCelebration() {
+            const overlay = document.getElementById('celebrationOverlay');
+            overlay.style.display = 'none';
+            
+            // 清除所有撒花元素
+            const confettis = overlay.querySelectorAll('.confetti');
+            confettis.forEach(confetti => {
+                if (confetti.parentNode) {
+                    confetti.parentNode.removeChild(confetti);
+                }
+            });
+        }
+
+        // 防止页面刷新时丢失正在进行的学习
+        window.addEventListener('beforeunload', function(e) {
+            if (isStudying) {
+                e.preventDefault();
+                e.returnValue = '学习正在进行中，确定要离开吗？';
+            }
+        });
+    </script>
+</body>
+</html>
