@@ -368,6 +368,10 @@
         let totalSeconds = 0;
         let elapsedSeconds = 0;
         let isStudying = false;
+        let startTime = null; // 开始时间戳
+        let pausedTime = 0; // 暂停累计时间
+        let lastVisibilityTime = null; // 上次页面可见性变化时间
+        let isPageVisible = true; // 页面是否可见
 
         function updateDisplay() {
             const hours = Math.floor(elapsedSeconds / 3600);
@@ -385,6 +389,28 @@
                 document.getElementById('progressFill').style.width = `${Math.min(progress, 100)}%`;
             }
         }
+        
+        // 计算精确的已用时间
+        function calculateElapsedTime() {
+            if (!isStudying || !startTime) return elapsedSeconds;
+            
+            const currentTime = Date.now();
+            const totalElapsed = Math.floor((currentTime - startTime - pausedTime) / 1000);
+            return Math.max(0, totalElapsed);
+        }
+        
+        // 更新计时器显示
+        function updateTimer() {
+            if (isStudying) {
+                elapsedSeconds = calculateElapsedTime();
+                updateDisplay();
+                
+                // 检查是否完成（非无限模式）
+                if (totalSeconds !== Infinity && elapsedSeconds >= totalSeconds) {
+                    completeStudy();
+                }
+            }
+        }
 
         function startStudy() {
             const hours = parseInt(document.getElementById('hours').value) || 0;
@@ -399,7 +425,10 @@
                 totalSeconds = hours * 3600 + minutes * 60;
             }
             
+            // 重置计时器状态
             elapsedSeconds = 0;
+            startTime = Date.now();
+            pausedTime = 0;
             isStudying = true;
             
             document.getElementById('startButton').disabled = true;
@@ -415,15 +444,8 @@
             document.getElementById('hours').disabled = true;
             document.getElementById('minutes').disabled = true;
             
-            timer = setInterval(() => {
-                elapsedSeconds++;
-                updateDisplay();
-                
-                // 只有在非无限模式下才检查是否完成
-                if (!isInfiniteMode && elapsedSeconds >= totalSeconds) {
-                    completeStudy();
-                }
-            }, 1000);
+            // 使用更频繁的更新间隔以提高精度
+            timer = setInterval(updateTimer, 100);
             
             updateDisplay();
         }
@@ -434,7 +456,15 @@
                 timer = null;
             }
             
+            // 最后一次更新时间显示
+            if (isStudying) {
+                elapsedSeconds = calculateElapsedTime();
+                updateDisplay();
+            }
+            
             isStudying = false;
+            startTime = null;
+            pausedTime = 0;
             
             // 计算学习时长并格式化为人性化显示
             function formatStudyTime(totalSeconds) {
@@ -480,7 +510,15 @@
                 timer = null;
             }
             
+            // 最后一次更新时间显示
+            if (isStudying) {
+                elapsedSeconds = calculateElapsedTime();
+                updateDisplay();
+            }
+            
             isStudying = false;
+            startTime = null;
+            pausedTime = 0;
             
             // 计算学习时长并格式化为人性化显示
             function formatStudyTime(totalSeconds) {
@@ -704,6 +742,39 @@
             });
         }
 
+        // 页面可见性变化处理
+        document.addEventListener('visibilitychange', function() {
+            const currentTime = Date.now();
+            
+            if (document.hidden) {
+                // 页面变为不可见
+                isPageVisible = false;
+                lastVisibilityTime = currentTime;
+            } else {
+                // 页面变为可见
+                isPageVisible = true;
+                
+                if (isStudying && lastVisibilityTime) {
+                    // 立即更新显示以反映真实时间
+                    updateTimer();
+                }
+                lastVisibilityTime = currentTime;
+            }
+        });
+        
+        // 窗口焦点变化处理
+        window.addEventListener('focus', function() {
+            if (isStudying) {
+                updateTimer();
+            }
+        });
+        
+        window.addEventListener('blur', function() {
+            if (isStudying) {
+                updateTimer();
+            }
+        });
+        
         // 防止页面刷新时丢失正在进行的学习
         window.addEventListener('beforeunload', function(e) {
             if (isStudying) {
