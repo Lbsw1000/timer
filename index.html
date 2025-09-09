@@ -325,12 +325,7 @@
     <!-- 庆祝效果覆盖层 -->
     <div class="celebration-overlay" id="celebrationOverlay">
         <div class="celebration-content">
-            <div class="celebration-title">🎉 恭喜完成学习！🎉</div>
             <div class="celebration-message" id="celebrationMessage"></div>
-            <div style="margin-top: 20px;">
-                <button class="close-celebration" onclick="closeCelebration()">继续学习</button>
-                <button class="close-celebration" onclick="stopCelebrationSound()" style="margin-left: 10px; background-color: #e74c3c;">关闭音效</button>
-            </div>
         </div>
     </div>
 
@@ -413,6 +408,9 @@
         }
 
         function startStudy() {
+            // 激活音频上下文
+            activateAudioContext();
+            
             const hours = parseInt(document.getElementById('hours').value) || 0;
             const minutes = parseInt(document.getElementById('minutes').value) || 0;
             
@@ -608,19 +606,132 @@
         let celebrationAudioInterval = null;
         let celebrationAudioContext = null;
         
-        // 创建庆祝音效
+        // 强制播放音效函数
+        function forcePlayAudio(audioType = 'study-complete') {
+            try {
+                console.log('强制播放音效:', audioType);
+                
+                // 音频焦点管理 - 降低其他音频音量
+                requestAudioFocus();
+                
+                // 尝试多种音效播放方式
+                createCelebrationSound();
+                createBackupAudio();
+                
+                // 额外的音效播放尝试
+                setTimeout(() => {
+                    createBackupAudio();
+                }, 100);
+                
+                // 通过Service Worker播放
+                if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                    navigator.serviceWorker.controller.postMessage({
+                        type: 'FORCE_AUDIO_PLAY',
+                        audioType: audioType
+                    });
+                }
+                
+                console.log('Force audio play executed');
+            } catch (error) {
+                console.log('Error in force audio play:', error);
+            }
+        }
+        
+        // 请求音频焦点 - 降低其他音频音量而不是暂停
+        function requestAudioFocus() {
+            try {
+                // 降低页面中所有视频的音量
+                const videos = document.querySelectorAll('video');
+                videos.forEach(video => {
+                    if (!video.paused && video.volume > 0) {
+                        video.dataset.originalVolume = video.volume;
+                        video.volume = 0.1; // 降低到10%
+                        console.log('降低视频音量:', video.src || video.currentSrc);
+                        
+                        // 3秒后恢复原音量
+                        setTimeout(() => {
+                            if (video.dataset.originalVolume) {
+                                video.volume = parseFloat(video.dataset.originalVolume);
+                                delete video.dataset.originalVolume;
+                            }
+                        }, 3000);
+                    }
+                });
+                
+                // 降低页面中所有音频的音量
+                const audios = document.querySelectorAll('audio');
+                audios.forEach(audio => {
+                    if (!audio.paused && audio.volume > 0) {
+                        audio.dataset.originalVolume = audio.volume;
+                        audio.volume = 0.1;
+                        console.log('降低音频音量');
+                        
+                        setTimeout(() => {
+                            if (audio.dataset.originalVolume) {
+                                audio.volume = parseFloat(audio.dataset.originalVolume);
+                                delete audio.dataset.originalVolume;
+                            }
+                        }, 3000);
+                    }
+                });
+                
+                // 尝试暂停Web Audio API上下文（如果存在）
+                if (window.AudioContext || window.webkitAudioContext) {
+                    const contexts = [];
+                    // 查找可能存在的音频上下文
+                    for (let prop in window) {
+                        if (window[prop] && typeof window[prop] === 'object' && 
+                            window[prop].constructor && 
+                            (window[prop].constructor.name === 'AudioContext' || 
+                             window[prop].constructor.name === 'webkitAudioContext')) {
+                            contexts.push(window[prop]);
+                        }
+                    }
+                    
+                    contexts.forEach(ctx => {
+                        if (ctx.state === 'running') {
+                            ctx.suspend().then(() => {
+                                setTimeout(() => {
+                                    ctx.resume();
+                                }, 3000);
+                            }).catch(e => {
+                                console.log('无法暂停音频上下文:', e);
+                            });
+                        }
+                    });
+                }
+                
+                console.log('音频焦点管理完成');
+            } catch (error) {
+                console.log('音频焦点管理失败:', error);
+            }
+        }
+
+        // 创建庆祝音效 - 温和版
         function createCelebrationSound() {
             try {
+                // 设置全局标志
+                window.isCelebrationPlaying = true;
+                
                 // 使用Web Audio API创建音效
                 celebrationAudioContext = new (window.AudioContext || window.webkitAudioContext)();
                 
-                // 创建一个简单的庆祝音效序列
-                const frequencies = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+                // 如果音频上下文被暂停，尝试恢复
+                if (celebrationAudioContext.state === 'suspended') {
+                    celebrationAudioContext.resume();
+                }
+                
+                // 创建一个温和的庆祝音效序列
+                const frequencies = [523.25, 659.25, 783.99]; // C5, E5, G5
                 
                 function playSequence() {
+                    if (!window.isCelebrationPlaying) {
+                        return;
+                    }
+                    
                     frequencies.forEach((freq, index) => {
                         setTimeout(() => {
-                            if (celebrationAudioContext && celebrationAudioContext.state !== 'closed') {
+                            if (window.isCelebrationPlaying && celebrationAudioContext && celebrationAudioContext.state !== 'closed') {
                                 const oscillator = celebrationAudioContext.createOscillator();
                                 const gainNode = celebrationAudioContext.createGain();
                                 
@@ -630,44 +741,574 @@
                                 oscillator.frequency.setValueAtTime(freq, celebrationAudioContext.currentTime);
                                 oscillator.type = 'sine';
                                 
+                                // 温和的音量设置
                                 gainNode.gain.setValueAtTime(0.3, celebrationAudioContext.currentTime);
-                                gainNode.gain.exponentialRampToValueAtTime(0.01, celebrationAudioContext.currentTime + 0.3);
+                                gainNode.gain.exponentialRampToValueAtTime(0.01, celebrationAudioContext.currentTime + 0.8);
                                 
                                 oscillator.start(celebrationAudioContext.currentTime);
-                                oscillator.stop(celebrationAudioContext.currentTime + 0.3);
+                                oscillator.stop(celebrationAudioContext.currentTime + 0.8);
                             }
-                        }, index * 150);
+                        }, index * 300);
                     });
                 }
                 
                 // 立即播放一次
                 playSequence();
                 
-                // 每2秒重复播放
-                celebrationAudioInterval = setInterval(playSequence, 2000);
+                // 每3秒重复播放一次，比较温和
+                celebrationAudioInterval = setInterval(playSequence, 3000);
                 
             } catch (e) {
                 console.log('音频创建失败:', e);
-                // 备用方案：使用系统提示音循环播放
-                try {
+                // 备用方案：使用HTML5 Audio API
+                createBackupAudio();
+            }
+        }
+        
+        // 备用音频播放方案
+        function createBackupAudio() {
+            try {
+                // 创建多个音频实例以确保在后台也能播放
+                const audioInstances = [];
+                
+                // 创建简单的提示音
+                function createBeepAudio() {
                     const audio = new Audio();
+                    // 使用data URI创建简单的提示音
                     audio.src = 'data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT';
-                    audio.volume = 0.5;
-                    audio.loop = true;
-                    audio.play().catch(() => {
-                        console.log('使用视觉提示代替音效');
+                    audio.volume = 1.0; // 最大音量
+                    audio.preload = 'auto';
+                    // 设置音频属性以提高后台播放成功率
+                    audio.loop = false;
+                    audio.muted = false;
+                    return audio;
+                }
+                
+                // 创建多个音频实例
+                for (let i = 0; i < 5; i++) {
+                    audioInstances.push(createBeepAudio());
+                }
+                
+                let currentAudioIndex = 0;
+                
+                function playBackupSequence() {
+                    if (!window.isCelebrationPlaying) {
+                        return;
+                    }
+                    
+                    // 同时尝试播放多个音频实例
+                    audioInstances.forEach((audio, index) => {
+                        setTimeout(() => {
+                            if (!window.isCelebrationPlaying) {
+                                return;
+                            }
+                            
+                            audio.currentTime = 0;
+                            // 强制播放，忽略用户交互限制
+                            const playPromise = audio.play();
+                            
+                            if (playPromise !== undefined) {
+                                playPromise.then(() => {
+                                    console.log(`音频实例 ${index} 播放成功`);
+                                }).catch(error => {
+                                    console.log(`音频实例 ${index} 播放失败:`, error);
+                                    // 尝试其他方法
+                                    if (window.isCelebrationPlaying) {
+                                        tryAlternativeAudioMethods();
+                                    }
+                                });
+                            }
+                        }, index * 100); // 错开播放时间
                     });
                     
-                    // 保存音频引用以便后续停止
-                    window.celebrationBackupAudio = audio;
-                } catch (e2) {
-                    console.log('备用音效也失败:', e2);
+                    // 同时触发浏览器通知
+                    if (window.isCelebrationPlaying) {
+                        showNotificationAlert();
+                    }
                 }
+                
+                // 立即播放
+                playBackupSequence();
+                
+                // 每1.8秒重复播放，持续播放直到用户停止
+                celebrationAudioInterval = setInterval(playBackupSequence, 1800);
+                
+                // 保存音频引用
+                window.celebrationBackupAudio = audioInstances;
+                
+            } catch (e) {
+                console.log('备用音效也失败:', e);
+                // 最后的备用方案：浏览器通知和其他方法
+                showNotificationAlert();
+                tryAlternativeAudioMethods();
+            }
+        }
+        
+        // 尝试其他音频播放方法 - 优化版
+        function tryAlternativeAudioMethods() {
+            if (!window.isCelebrationPlaying) {
+                return;
+            }
+            
+            // 方法1: 语音合成API
+            if ('speechSynthesis' in window) {
+                try {
+                    // 先取消之前的语音
+                    window.speechSynthesis.cancel();
+                    
+                    const utterance = new SpeechSynthesisUtterance('学习时间到了！恭喜完成学习目标！请点击确认按钮停止提醒！');
+                    utterance.volume = 1.0;
+                    utterance.rate = 0.9;
+                    utterance.pitch = 1.1;
+                    utterance.lang = 'zh-CN';
+                    speechSynthesis.speak(utterance);
+                    console.log('使用语音合成播放提醒');
+                } catch (e) {
+                    console.log('语音合成失败:', e);
+                }
+            }
+            
+            // 方法2: 多频率音频序列
+            try {
+                const audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                if (audioContext.state === 'suspended') {
+                    audioContext.resume();
+                }
+                
+                // 创建警报式音效序列
+                const frequencies = [800, 1000, 800, 1200, 800];
+                frequencies.forEach((freq, index) => {
+                    setTimeout(() => {
+                        const oscillator = audioContext.createOscillator();
+                        const gainNode = audioContext.createGain();
+                        
+                        oscillator.connect(gainNode);
+                        gainNode.connect(audioContext.destination);
+                        
+                        oscillator.frequency.setValueAtTime(freq, audioContext.currentTime);
+                        oscillator.type = 'square';
+                        
+                        gainNode.gain.setValueAtTime(0.9, audioContext.currentTime);
+                        gainNode.gain.exponentialRampToValueAtTime(0.01, audioContext.currentTime + 0.3);
+                        
+                        oscillator.start(audioContext.currentTime);
+                        oscillator.stop(audioContext.currentTime + 0.3);
+                    }, index * 400);
+                });
+                
+                console.log('使用多频率音频序列播放');
+            } catch (e) {
+                console.log('多频率音频播放失败:', e);
+            }
+            
+            // 方法3: 系统级通知音效
+            triggerSystemNotificationSound();
+            
+            // 方法4: 页面标题闪烁提醒
+            startTitleFlashing();
+            
+            // 方法5: 震动API（移动设备）
+            if ('vibrate' in navigator) {
+                try {
+                    // 震动模式：短-长-短-长-短
+                    navigator.vibrate([200, 100, 500, 100, 200, 100, 500]);
+                    console.log('触发设备震动提醒');
+                } catch (e) {
+                    console.log('震动API失败:', e);
+                }
+            }
+            
+            // 方法6: 创建多个隐藏音频元素
+            createMultipleHiddenAudioElements();
+        }
+        
+        // 触发系统级通知音效
+        function triggerSystemNotificationSound() {
+            try {
+                // 创建带音效的通知
+                if ('Notification' in window && Notification.permission === 'granted') {
+                    const notification = new Notification('🔔 学习计时器提醒', {
+                        body: '学习时间已到！点击查看详情',
+                        icon: 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="%23FF6B6B"/><path d="M12 6v6l4 2" stroke="white" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+                        silent: false, // 确保播放系统音效
+                        requireInteraction: true,
+                        tag: 'study-timer-alert',
+                        renotify: true,
+                        actions: [
+                            { action: 'view', title: '查看计时器' },
+                            { action: 'dismiss', title: '知道了' }
+                        ]
+                    });
+                    
+                    notification.onclick = () => {
+                        window.focus();
+                        notification.close();
+                    };
+                    
+                    // 5秒后自动关闭
+                    setTimeout(() => {
+                        notification.close();
+                    }, 5000);
+                    
+                    console.log('系统通知音效已触发');
+                }
+            } catch (e) {
+                console.log('系统通知音效失败:', e);
+            }
+        }
+        
+        // 创建多个隐藏音频元素
+        function createMultipleHiddenAudioElements() {
+            try {
+                const audioCount = 3;
+                const audioElements = [];
+                
+                for (let i = 0; i < audioCount; i++) {
+                    const audio = document.createElement('audio');
+                    
+                    // 生成不同频率的音频数据
+                    const frequency = 800 + (i * 200); // 800Hz, 1000Hz, 1200Hz
+                    const audioBlob = generateAdvancedAudioBlob(frequency);
+                    audio.src = URL.createObjectURL(audioBlob);
+                    
+                    audio.volume = 1.0;
+                    audio.preload = 'auto';
+                    audio.style.display = 'none';
+                    
+                    document.body.appendChild(audio);
+                    audioElements.push(audio);
+                    
+                    // 延迟播放每个音频
+                    setTimeout(() => {
+                        const playPromise = audio.play();
+                        if (playPromise !== undefined) {
+                            playPromise.then(() => {
+                                console.log(`隐藏音频元素 ${i + 1} 播放成功`);
+                            }).catch(error => {
+                                console.log(`隐藏音频元素 ${i + 1} 播放失败:`, error);
+                            });
+                        }
+                        
+                        // 播放完成后清理
+                        audio.addEventListener('ended', () => {
+                            document.body.removeChild(audio);
+                            URL.revokeObjectURL(audio.src);
+                        });
+                    }, i * 500);
+                }
+                
+                console.log('创建了', audioCount, '个隐藏音频元素');
+            } catch (e) {
+                console.log('创建隐藏音频元素失败:', e);
+            }
+        }
+        
+        // 生成高级音频Blob
+        function generateAdvancedAudioBlob(frequency = 1000) {
+            const sampleRate = 44100;
+            const duration = 1.5;
+            const samples = sampleRate * duration;
+            const buffer = new ArrayBuffer(44 + samples * 2);
+            const view = new DataView(buffer);
+            
+            // WAV文件头
+            const writeString = (offset, string) => {
+                for (let i = 0; i < string.length; i++) {
+                    view.setUint8(offset + i, string.charCodeAt(i));
+                }
+            };
+            
+            writeString(0, 'RIFF');
+            view.setUint32(4, 36 + samples * 2, true);
+            writeString(8, 'WAVE');
+            writeString(12, 'fmt ');
+            view.setUint32(16, 16, true);
+            view.setUint16(20, 1, true);
+            view.setUint16(22, 1, true);
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);
+            view.setUint16(34, 16, true);
+            writeString(36, 'data');
+            view.setUint32(40, samples * 2, true);
+            
+            // 生成复合音频波形
+            for (let i = 0; i < samples; i++) {
+                const t = i / sampleRate;
+                
+                // 主频率 + 谐波 + 包络
+                const envelope = Math.exp(-t * 2); // 指数衰减包络
+                const mainTone = Math.sin(2 * Math.PI * frequency * t);
+                const harmonic = Math.sin(2 * Math.PI * frequency * 2 * t) * 0.3;
+                const subHarmonic = Math.sin(2 * Math.PI * frequency * 0.5 * t) * 0.2;
+                
+                const sample = (mainTone + harmonic + subHarmonic) * envelope * 0.8;
+                view.setInt16(44 + i * 2, sample * 32767, true);
+            }
+            
+            return new Blob([buffer], { type: 'audio/wav' });
+        }
+        
+        // 增强的页面标题闪烁提醒
+        function startTitleFlashing() {
+            let originalTitle = document.title;
+            let flashCount = 0;
+            let maxFlashes = 60; // 闪烁60次（约1分钟）
+            
+            const flashMessages = [
+                '🔔 Study Complete! 🎉',
+                '✅ Session Finished! 🎊',
+                '🎯 Goal Achieved! 🌟',
+                '💪 Well Done! 🏆',
+                '🎉 Time\'s Up! 🔔'
+            ];
+            
+            let messageIndex = 0;
+            let isFlashing = true;
+            
+            const flashInterval = setInterval(() => {
+                if (flashCount >= maxFlashes) {
+                    clearInterval(flashInterval);
+                    document.title = originalTitle;
+                    return;
+                }
+                
+                if (isFlashing) {
+                    document.title = flashMessages[messageIndex % flashMessages.length];
+                    if (flashCount % 10 === 0) {
+                        messageIndex++;
+                    }
+                } else {
+                    document.title = '⭐ ' + originalTitle + ' ⭐';
+                }
+                
+                isFlashing = !isFlashing;
+                flashCount++;
+            }, 800); // 稍微快一点的闪烁
+            
+            // 页面获得焦点时停止闪烁
+            const stopFlashing = () => {
+                clearInterval(flashInterval);
+                document.title = originalTitle;
+                window.removeEventListener('focus', stopFlashing);
+                document.removeEventListener('visibilitychange', stopFlashing);
+                document.removeEventListener('click', stopFlashing);
+            };
+            
+            window.addEventListener('focus', stopFlashing);
+            document.addEventListener('visibilitychange', () => {
+                if (!document.hidden) {
+                    stopFlashing();
+                }
+            });
+            document.addEventListener('click', stopFlashing);
+            
+            // 存储停止函数以便其他地方调用
+            window.stopTitleFlashing = stopFlashing;
+        }
+        
+        // 显示音频权限提示
+        function showAudioPermissionPrompt() {
+            if (!window.audioPermissionShown) {
+                window.audioPermissionShown = true;
+                const promptDiv = document.createElement('div');
+                promptDiv.style.cssText = `
+                    position: fixed;
+                    top: 20px;
+                    right: 20px;
+                    background: #ff6b6b;
+                    color: white;
+                    padding: 15px;
+                    border-radius: 8px;
+                    z-index: 10001;
+                    font-size: 14px;
+                    cursor: pointer;
+                    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+                `;
+                promptDiv.textContent = '点击此处启用音效提醒';
+                promptDiv.onclick = function() {
+                    // 用户点击后重新尝试播放音效
+                    createCelebrationSound();
+                    document.body.removeChild(promptDiv);
+                };
+                document.body.appendChild(promptDiv);
+                
+                // 10秒后自动移除
+                setTimeout(() => {
+                    if (promptDiv.parentNode) {
+                        document.body.removeChild(promptDiv);
+                    }
+                }, 10000);
+            }
+        }
+        
+        // 浏览器通知提醒
+        function showNotificationAlert() {
+            // 请求通知权限
+            if ('Notification' in window && Notification.permission !== 'denied') {
+                Notification.requestPermission().then(permission => {
+                    if (permission === 'granted') {
+                        // 创建持续的通知序列
+                        createPersistentNotifications();
+                    }
+                });
+            }
+            
+            // 同时尝试其他提醒方式
+            showAudioPermissionPrompt();
+            startTitleFlashing();
+            createDesktopAlert();
+        }
+        
+        // 创建持续的通知序列
+        function createPersistentNotifications() {
+            let notificationCount = 0;
+            const maxNotifications = 5;
+            
+            function showNotification() {
+                if (notificationCount >= maxNotifications) return;
+                
+                const notification = new Notification('🔔 Study Time Complete!', {
+                    body: `🎉 Congratulations! Study session completed! (${notificationCount + 1}/${maxNotifications})`,
+                    icon: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMzIiIGZpbGw9IiM0Q0FGNTASCZ8L2NpcmNsZT4KPHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTkgMTJMMTMgMTZMMjIgNyIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cjwvc3ZnPgo=',
+                    badge: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjQiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCA2NCA2NCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGNpcmNsZSBjeD0iMzIiIGN5PSIzMiIgcj0iMzAiIGZpbGw9IiM0Q0FGNTASCZ8L2NpcmNsZT4KPHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTkgMTJMMTMgMTZMMjIgNyIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPC9zdmc+Cjwvc3ZnPgo=',
+                    requireInteraction: true,
+                    tag: 'study-complete-' + notificationCount,
+                    renotify: true,
+                    silent: false,
+                    vibrate: [200, 100, 200, 100, 200],
+                    actions: [
+                        {
+                            action: 'view',
+                            title: 'View Celebration',
+                            icon: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPHBhdGggZD0iTTEgMTJzNC05IDExLTkgMTEgOSAxMSA5LTQgOS0xMSA5LTExLTktMTEtOXoiIHN0cm9rZT0iIzAwMCIgc3Ryb2tlLXdpZHRoPSIyIiBzdHJva2UtbGluZWNhcD0icm91bmQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiLz4KPGNpcmNsZSBjeD0iMTIiIGN5PSIxMiIgcj0iMyIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjIiLz4KPC9zdmc+Cg=='
+                        },
+                        {
+                            action: 'close',
+                            title: 'Close',
+                            icon: 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGxpbmUgeDE9IjE4IiB5MT0iNiIgeDI9IjYiIHkyPSIxOCIgc3Ryb2tlPSIjMDAwIiBzdHJva2Utd2lkdGg9IjIiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIvPgo8bGluZSB4MT0iNiIgeTE9IjYiIHgyPSIxOCIgeTI9IjE4IiBzdHJva2U9IiMwMDAiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+Cjwvc3ZnPgo='
+                        }
+                    ]
+                });
+                
+                // 点击通知时聚焦到页面
+                notification.onclick = function() {
+                    window.focus();
+                    notification.close();
+                };
+                
+                notificationCount++;
+                
+                // 5秒后显示下一个通知
+                if (notificationCount < maxNotifications) {
+                    setTimeout(showNotification, 5000);
+                }
+            }
+            
+            // 立即显示第一个通知
+            showNotification();
+        }
+        
+        // 创建桌面警告弹窗
+        function createDesktopAlert() {
+            const alertDiv = document.createElement('div');
+            alertDiv.style.cssText = `
+                position: fixed;
+                top: 0;
+                left: 0;
+                width: 100vw;
+                height: 100vh;
+                background: rgba(255, 0, 0, 0.9);
+                color: white;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+                align-items: center;
+                z-index: 999999;
+                font-size: 3rem;
+                font-weight: bold;
+                text-align: center;
+                animation: alertPulse 1s infinite;
+            `;
+            
+            alertDiv.innerHTML = `
+                <div style="margin-bottom: 2rem;">🎉 STUDY COMPLETE! 🎉</div>
+                <div style="font-size: 1.5rem; margin-bottom: 2rem;">Congratulations on completing your study session!</div>
+                <button onclick="this.parentElement.remove()" style="
+                    padding: 1rem 2rem;
+                    font-size: 1.2rem;
+                    background: white;
+                    color: red;
+                    border: none;
+                    border-radius: 10px;
+                    cursor: pointer;
+                    font-weight: bold;
+                ">CLOSE ALERT</button>
+            `;
+            
+            // 添加CSS动画
+            if (!document.getElementById('alertPulseStyle')) {
+                const style = document.createElement('style');
+                style.id = 'alertPulseStyle';
+                style.textContent = `
+                    @keyframes alertPulse {
+                        0% { opacity: 0.8; transform: scale(1); }
+                        50% { opacity: 1; transform: scale(1.02); }
+                        100% { opacity: 0.8; transform: scale(1); }
+                    }
+                `;
+                document.head.appendChild(style);
+            }
+            
+            document.body.appendChild(alertDiv);
+            
+            // 10秒后自动移除
+            setTimeout(() => {
+                if (alertDiv.parentNode) {
+                    alertDiv.remove();
+                }
+            }, 10000);
+        }
+        
+        // 强制音频播放的最后尝试
+        function tryForcedAudioPlayback() {
+            // 创建隐藏的iframe来尝试播放音频
+            const iframe = document.createElement('iframe');
+            iframe.style.display = 'none';
+            iframe.src = 'data:text/html,<html><body><audio autoplay loop><source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT" type="audio/wav"></audio></body></html>';
+            document.body.appendChild(iframe);
+            
+            // 5秒后移除iframe
+            setTimeout(() => {
+                if (iframe.parentNode) {
+                    iframe.parentNode.removeChild(iframe);
+                }
+            }, 5000);
+            
+            // 尝试使用window.open播放音频
+             try {
+                 const audioWindow = window.open('data:text/html,<html><head><title>Study Alert</title></head><body style="background:#4CAF50;color:white;text-align:center;padding:50px;font-family:Arial;"><h1>Study Time Complete!</h1><p>Congratulations on completing your study goal!</p><audio autoplay loop><source src="data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT" type="audio/wav"></audio></body></html>', '_blank', 'width=400,height=300,top=100,left=100');
+                
+                if (audioWindow) {
+                    // 5秒后关闭窗口
+                    setTimeout(() => {
+                        try {
+                            audioWindow.close();
+                        } catch (e) {
+                            console.log('无法关闭音频窗口:', e);
+                        }
+                    }, 5000);
+                }
+            } catch (e) {
+                console.log('无法打开音频窗口:', e);
             }
         }
         
         // 停止庆祝音效
         function stopCelebrationSound() {
+            // 设置全局标志停止播放
+            window.isCelebrationPlaying = false;
+            
             // 停止Web Audio API音效
             if (celebrationAudioInterval) {
                 clearInterval(celebrationAudioInterval);
@@ -681,25 +1322,116 @@
             
             // 停止备用音频
             if (window.celebrationBackupAudio) {
-                window.celebrationBackupAudio.pause();
-                window.celebrationBackupAudio.currentTime = 0;
+                if (Array.isArray(window.celebrationBackupAudio)) {
+                    // 多个音频实例
+                    window.celebrationBackupAudio.forEach(audio => {
+                        try {
+                            audio.pause();
+                            audio.currentTime = 0;
+                        } catch (e) {
+                            console.log('停止音频失败:', e);
+                        }
+                    });
+                } else {
+                    // 单个音频实例
+                    try {
+                        window.celebrationBackupAudio.pause();
+                        window.celebrationBackupAudio.currentTime = 0;
+                    } catch (e) {
+                        console.log('停止音频失败:', e);
+                    }
+                }
                 window.celebrationBackupAudio = null;
             }
+            
+            // 停止所有页面音频元素
+            const allAudios = document.querySelectorAll('audio');
+            allAudios.forEach(audio => {
+                try {
+                    audio.pause();
+                    audio.currentTime = 0;
+                } catch (e) {
+                    console.log('停止页面音频失败:', e);
+                }
+            });
+            
+            // 停止语音合成
+            if (window.speechSynthesis) {
+                try {
+                    window.speechSynthesis.cancel();
+                } catch (e) {
+                    console.log('停止语音合成失败:', e);
+                }
+            }
+            
+            // 通过Service Worker停止音效
+            if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+                navigator.serviceWorker.controller.postMessage({
+                    type: 'STOP_ALL_AUDIO'
+                });
+            }
+            
+            // 停止页面标题闪烁
+            if (window.titleFlashInterval) {
+                clearInterval(window.titleFlashInterval);
+                window.titleFlashInterval = null;
+                document.title = window.originalTitle || 'Pomodoro Timer';
+            }
+            
+            // 重置音频权限提示状态
+            window.audioPermissionShown = false;
+            
+            console.log('所有音效已停止');
         }
         
-        // 显示庆祝效果
+        // 显示庆祝效果 - 手动关闭版
         function showCelebration(studyTime) {
             const overlay = document.getElementById('celebrationOverlay');
             const message = document.getElementById('celebrationMessage');
             
-            message.textContent = `太棒了！你坚持学习了${studyTime}！`;
+            message.innerHTML = `
+                <div style="font-size: 2em; margin-bottom: 15px;">🎉</div>
+                <div style="font-size: 1.3em; margin-bottom: 12px; font-weight: bold;">恭喜完成学习！</div>
+                <div style="font-size: 1.1em; margin-bottom: 15px;">学习时长：${studyTime}</div>
+                <div style="font-size: 0.9em; color: #666; margin-bottom: 20px;">坚持就是胜利！继续保持这个好习惯吧！</div>
+                <button onclick="stopCelebrationSound()" style="
+                    background: linear-gradient(135deg, #ff6b6b 0%, #ee5a52 100%);
+                    color: white;
+                    border: none;
+                    padding: 10px 25px;
+                    border-radius: 20px;
+                    font-size: 1em;
+                    cursor: pointer;
+                    box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+                    transition: all 0.3s ease;
+                    margin-right: 10px;
+                " onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 15px rgba(0,0,0,0.3)'" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 3px 10px rgba(0,0,0,0.2)'">关闭音效</button>
+                <button onclick="closeCelebration()" style="
+                    background: linear-gradient(135deg, #4CAF50 0%, #45a049 100%);
+                    color: white;
+                    border: none;
+                    padding: 10px 25px;
+                    border-radius: 20px;
+                    font-size: 1em;
+                    cursor: pointer;
+                    box-shadow: 0 3px 10px rgba(0,0,0,0.2);
+                    transition: all 0.3s ease;
+                " onmouseover="this.style.transform='translateY(-1px)'; this.style.boxShadow='0 4px 15px rgba(0,0,0,0.3)'" onmouseout="this.style.transform='translateY(0)'; this.style.boxShadow='0 3px 10px rgba(0,0,0,0.2)'">继续学习</button>
+            `;
+            
             overlay.style.display = 'flex';
             
-            // 播放音效
+            // 播放庆祝音效 - 温和播放
             createCelebrationSound();
             
-            // 创建撒花效果
+            // 创建温和的撒花效果
             createConfetti();
+            
+            // 添加动画效果
+            setTimeout(() => {
+                overlay.style.opacity = '1';
+                message.style.transform = 'scale(1)';
+            }, 10);
         }
         
         // 创建撒花效果
@@ -725,13 +1457,24 @@
             }
         }
         
-        // 关闭庆祝效果
+        // 关闭庆祝效果 - 修复版
         function closeCelebration() {
             const overlay = document.getElementById('celebrationOverlay');
-            overlay.style.display = 'none';
+            const message = document.getElementById('celebrationMessage');
             
-            // 停止音效
+            // 先停止音效
             stopCelebrationSound();
+            
+            // 添加关闭动画
+            overlay.style.opacity = '0';
+            message.style.transform = 'scale(0.8)';
+            
+            setTimeout(() => {
+                overlay.style.display = 'none';
+                // 重置样式
+                overlay.style.opacity = '1';
+                message.style.transform = 'scale(1)';
+            }, 300);
             
             // 清除所有撒花元素
             const confettis = overlay.querySelectorAll('.confetti');
@@ -779,9 +1522,91 @@
         window.addEventListener('beforeunload', function(e) {
             if (isStudying) {
                 e.preventDefault();
-                e.returnValue = '学习正在进行中，确定要离开吗？';
+                e.returnValue = 'Study session in progress. Are you sure you want to leave?';
             }
         });
+        
+        // 预请求音频和通知权限
+        function requestAudioPermissions() {
+            // 请求通知权限
+            if ('Notification' in window && Notification.permission === 'default') {
+                Notification.requestPermission();
+            }
+            
+            // 预创建音频上下文以避免后续播放限制
+            try {
+                if (!window.audioContext) {
+                    window.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                
+                // 预加载音频文件
+                const preloadAudio = new Audio();
+                preloadAudio.src = 'data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIG2m98OScTgwOUarm7blmGgU7k9n1unEiBC13yO/eizEIHWq+8+OWT';
+                preloadAudio.volume = 0.01; // 极低音量预加载
+                preloadAudio.preload = 'auto';
+                
+                // 存储预加载的音频
+                window.preloadedAudio = preloadAudio;
+                
+                console.log('音频权限和资源预加载完成');
+            } catch (e) {
+                console.log('音频预加载失败:', e);
+            }
+        }
+        
+        // 在用户交互时激活音频上下文
+        function activateAudioContext() {
+            if (window.audioContext && window.audioContext.state === 'suspended') {
+                window.audioContext.resume().then(() => {
+                    console.log('音频上下文已激活');
+                });
+            }
+            
+            // 尝试播放预加载的音频（静音）
+            if (window.preloadedAudio) {
+                window.preloadedAudio.volume = 0;
+                window.preloadedAudio.play().then(() => {
+                    console.log('音频播放权限已获取');
+                    window.preloadedAudio.pause();
+                    window.preloadedAudio.currentTime = 0;
+                }).catch(e => {
+                    console.log('音频播放权限获取失败:', e);
+                });
+            }
+        }
+        
+        // 页面加载完成后的初始化
+        document.addEventListener('DOMContentLoaded', function() {
+            // 预请求音频和通知权限
+            requestAudioPermissions();
+        });
+        
+        // 注册Service Worker
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js')
+                .then(registration => {
+                    console.log('Service Worker registered successfully:', registration.scope);
+                    window.swRegistration = registration;
+                })
+                .catch(error => {
+                    console.log('Service Worker registration failed:', error);
+                });
+        }
+
+        // 监听Service Worker消息
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.addEventListener('message', event => {
+                if (event.data && event.data.type === 'FORCE_AUDIO_PLAY') {
+                    // 强制播放音效
+                    forcePlayAudio();
+                }
+            });
+        }
+        
+        // 在页面点击时激活音频上下文
+        document.addEventListener('click', activateAudioContext, { once: true });
+        document.addEventListener('touchstart', activateAudioContext, { once: true });
+        document.addEventListener('keydown', activateAudioContext, { once: true });
     </script>
 </body>
 </html>
